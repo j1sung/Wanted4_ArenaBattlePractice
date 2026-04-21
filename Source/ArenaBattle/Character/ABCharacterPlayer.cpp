@@ -28,32 +28,32 @@ AABCharacterPlayer::AABCharacterPlayer()
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 720.0f, 0.0f);
 	GetCharacterMovement()->JumpZVelocity = 800.0f;
 
-	// 메시 컴포넌트 설정.
-	GetMesh()->SetRelativeLocationAndRotation(
-		FVector(0.0f, 0.0f, -88.0f),
-		FRotator(0.0f, -90.0f, 0.0f)
-	);
+	//// 메시 컴포넌트 설정.
+	//GetMesh()->SetRelativeLocationAndRotation(
+	//	FVector(0.0f, 0.0f, -88.0f),
+	//	FRotator(0.0f, -90.0f, 0.0f)
+	//);
 
-	// 메시 애셋 지정 (검색 필요함).
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> CharacterMesh(
-		TEXT("/Game/InfinityBladeWarriors/Character/CompleteCharacters/SK_CharM_Warrior.SK_CharM_Warrior")
-	);
+	//// 메시 애셋 지정 (검색 필요함).
+	//static ConstructorHelpers::FObjectFinder<USkeletalMesh> CharacterMesh(
+	//	TEXT("/Game/InfinityBladeWarriors/Character/CompleteCharacters/SK_CharM_Warrior.SK_CharM_Warrior")
+	//);
 
-	// 로드 성공했으면 설정.
-	if (CharacterMesh.Succeeded())
-	{
-		GetMesh()->SetSkeletalMesh(CharacterMesh.Object);
-	}
+	//// 로드 성공했으면 설정.
+	//if (CharacterMesh.Succeeded())
+	//{
+	//	GetMesh()->SetSkeletalMesh(CharacterMesh.Object);
+	//}
 
-	// 애님 블루프린트 클래스 정보 지정.
-	static ConstructorHelpers::FClassFinder<UAnimInstance> CharacterAnim(
-		TEXT("/Game/ArenaBattle/Animation/ABP_ABCharacter.ABP_ABCharacter_C")
-	);
+	//// 애님 블루프린트 클래스 정보 지정.
+	//static ConstructorHelpers::FClassFinder<UAnimInstance> CharacterAnim(
+	//	TEXT("/Game/ArenaBattle/Animation/ABP_ABCharacter.ABP_ABCharacter_C")
+	//);
 
-	if (CharacterAnim.Succeeded())
-	{
-		GetMesh()->SetAnimInstanceClass(CharacterAnim.Class);
-	}
+	//if (CharacterAnim.Succeeded())
+	//{
+	//	GetMesh()->SetAnimInstanceClass(CharacterAnim.Class);
+	//}
 
 	// 컴포넌트 생성.
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(
@@ -113,6 +113,15 @@ AABCharacterPlayer::AABCharacterPlayer()
 	if (ChangeControlActionRef.Succeeded())
 	{
 		ChangeControlAction = ChangeControlActionRef.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> AttackActionRef(
+		TEXT("/Game/ArenaBattle/Input/Actions/IA_Attack.IA_Attack")
+	);
+
+	if (AttackActionRef.Succeeded())
+	{
+		AttackAction = AttackActionRef.Object;
 	}
 
 	// 기본 컨트롤 설정.
@@ -180,6 +189,14 @@ void AABCharacterPlayer::SetupPlayerInputComponent(
 			ETriggerEvent::Started,
 			this,
 			&AABCharacterPlayer::ChangeCharacterControl
+		);
+
+		// 공격 입력 액션 처리.
+		EnhancedInputComponent->BindAction(
+			AttackAction,
+			ETriggerEvent::Triggered,
+			this,
+			&AABCharacterPlayer::Attack
 		);
 	}
 }
@@ -318,4 +335,9 @@ void AABCharacterPlayer::QuarterMove(const FInputActionValue& Value)
 
 	// 이동 적용.
 	AddMovementInput(MoveDirection, MovementVectorSize);
+}
+
+void AABCharacterPlayer::Attack()
+{
+	ProcessComboCommand();
 }

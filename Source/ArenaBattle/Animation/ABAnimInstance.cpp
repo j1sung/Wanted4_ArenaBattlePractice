@@ -32,10 +32,10 @@ void UABAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);
 
-	// 애니메이션 재생에 사용할 값 사용.
+	// 애니메이션 재생에 사용할 값 설정.
 	if (Movement)
 	{
-		// 현재 속도
+		// 현재 속도.
 		Velocity = Movement->Velocity;
 
 		// 지면에서 이동하는 속력(빠르기).
@@ -49,6 +49,5 @@ void UABAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 		// 점프 중인지 판단.
 		bIsJumping = bIsFalling & (Velocity.Z > JumpingThreshold);
-
 	}
 }
