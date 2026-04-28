@@ -8,6 +8,13 @@
 #include "Physics/ABCollision.h"
 #include "Engine/DamageEvents.h"
 
+#include "CharacterStat/ABCharacterStatComponent.h"
+#include "UI/ABWidgetComponent.h"
+#include "UI/ABHpBarWidget.h"
+
+#include "Item/ABItemData.h"
+#include "Item/ABWeaponItemData.h"
+
 // Sets default values
 AABCharacterBase::AABCharacterBase()
 {
@@ -70,8 +77,9 @@ AABCharacterBase::AABCharacterBase()
 		);
 	}
 
+	// 몽타주 및 액션 데이터 기본 값 설정.
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> ComboAttackMontageRef(
-		TEXT("/Game/ArenaBattle/ComboData/ABA_ComboAction.ABA_ComboAction")
+		TEXT("/Game/ArenaBattle/Animation/AM_ComboAttack.AM_ComboAttack")
 	);
 	if (ComboAttackMontageRef.Succeeded())
 	{
@@ -79,12 +87,76 @@ AABCharacterBase::AABCharacterBase()
 	}
 
 	static ConstructorHelpers::FObjectFinder<UABComboActionData> ComboActionDataRef(
-		TEXT("")
+		TEXT("/Game/ArenaBattle/ComboData/ABA_ComboAction.ABA_ComboAction")
 	);
 	if (ComboActionDataRef.Succeeded())
 	{
 		ComboActionData = ComboActionDataRef.Object;
 	}
+
+	// 죽음 몽타주 애셋 로드.
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> DeadMontageRef(
+		TEXT("/Game/ArenaBattle/Animation/AM_Dead.AM_Dead")
+	);
+
+	if (DeadMontageRef.Succeeded())
+	{
+		DeadMontage = DeadMontageRef.Object;
+	}
+
+	// 컴포넌트 생성.
+	Stat = CreateDefaultSubobject<UABCharacterStatComponent>(TEXT("Stat"));
+	HpBar = CreateDefaultSubobject<UABWidgetComponent>(TEXT("Widget"));
+
+	// 참고: ActorComponent는 별도의 트랜스폼 정보가 없기 때문에 생성만 해주면 됨.
+	// SceneComponent는 별도의 트랜스폼 정보가 있기 때문에 다른 계층에 소속되도록 설정해줘야 함. (SetupAttachment).
+
+	// 계층 및 위치 설정.
+	HpBar->SetupAttachment(GetMesh());
+	HpBar->SetRelativeLocation(FVector(0.0f, 0.0f, 180.0f));
+
+	// 사용할 위젯 설정.
+	static ConstructorHelpers::FClassFinder<UUserWidget> HpBarWidgetRef(
+		TEXT("/Game/ArenaBattle/UI/WBP_HPBar.WBP_HPBar_C")
+	);
+
+	if (HpBarWidgetRef.Succeeded())
+	{
+		// 위젯 컴포넌트에서 사용할 위젯 클래스 지정.
+		HpBar->SetWidgetClass(HpBarWidgetRef.Class);
+		// 위젯이 그려질 공간 설정(3D/2D).
+		HpBar->SetWidgetSpace(EWidgetSpace::Screen);
+		// 위젯이 그려질 크기.
+		HpBar->SetDrawSize(FVector2D(150.0f, 15.0f));
+		// 콜리전 끄기.
+		HpBar->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+
+	// 아이템 액션 설정.
+	TakeItemActions.Add(
+		FOnTakeItemDelegate::CreateUObject(
+			this, &AABCharacterBase::EquipWeapon
+		)
+	);
+
+	TakeItemActions.Add(
+		FOnTakeItemDelegate::CreateUObject(
+			this, &AABCharacterBase::DrinkPotion
+		)
+	);
+
+	TakeItemActions.Add(
+		FOnTakeItemDelegate::CreateUObject(
+			this, &AABCharacterBase::ReadScroll
+		)
+	);
+
+	// Weapon 컴포넌트.
+	Weapon = CreateDefaultSubobject<USkeletalMeshComponent>(
+		TEXT("Weapon")
+	);
+	// 계층 설정.
+	Weapon->SetupAttachment(GetMesh(), TEXT("hand_rSocket"));
 }
 
 void AABCharacterBase::SetCharacterContolData(
@@ -238,7 +310,7 @@ void AABCharacterBase::ComboCheck()
 
 			// 몽타주 섹션 점프.
 			AnimInstance->Montage_JumpToSection(
-				NextSection, 
+				NextSection,
 				ComboAttackMontage
 			);
 
@@ -251,10 +323,84 @@ void AABCharacterBase::ComboCheck()
 	}
 }
 
+void AABCharacterBase::TakeItem(UABItemData* InItemData)
+{
+	// 아이템 정보가 넘어왔으면 처리.
+	if (InItemData)
+	{
+		// 아이템 종류에 맞게 바인딩(연결)된 함수 호출.
+		// 0: Weapon, 1: Potion, 2: Scroll (열겨형 순서에 맞게 지정함).
+		TakeItemActions[(uint8)InItemData->Type].ExecuteIfBound(
+			InItemData
+		);
+	}
+}
+
+void AABCharacterBase::DrinkPotion(UABItemData* InItemData)
+{
+	UE_LOG(LogTemp, Log, TEXT("Drink Potion"));
+}
+
+void AABCharacterBase::EquipWeapon(UABItemData* InItemData)
+{
+	//UE_LOG(LogTemp, Log, TEXT("Equip Weapon"));
+
+	// 무기 아이템으로 형변환 후 아이템 획득 처리.
+	// 다운캐스팅-실패할 수 있음.
+	UABWeaponItemData* WeaponItemData 
+		= Cast<UABWeaponItemData>(InItemData);
+	if (WeaponItemData)
+	{
+		// 무기 애셋 로드.
+		// 무기 애셋이 로드됐는지 확인해보고 안됐으면 로딩.
+		if (WeaponItemData->WeaponMesh.IsPending())
+		{
+			// 동기 방식으로 메시 애셋 로드.
+			WeaponItemData->WeaponMesh.LoadSynchronous();
+		}
+
+		// 무기 컴포넌트에 메시 설정.
+		Weapon->SetSkeletalMesh(WeaponItemData->WeaponMesh.Get());
+		//Weapon->SetSkeletalMesh(WeaponItemData->WeaponMesh);
+	}
+}
+
+void AABCharacterBase::ReadScroll(UABItemData* InItemData)
+{
+	UE_LOG(LogTemp, Log, TEXT("Read Scroll"));
+}
+
+void AABCharacterBase::SetupCharacterWidget(UABUserWidget* InUserWidget)
+{
+	// 의존성 주입(Dependency Injection).
+	// 캐릭터 입장: 누군가 이 함수를 호출하면서 UABUserWidget 정보를 전달해
+	
+	UABHpBarWidget* HpBarWidget = Cast<UABHpBarWidget>(InUserWidget);
+	if (HpBarWidget)
+	{
+		// 체력 관련 값 설정.
+		HpBarWidget->SetMaxHp(Stat->GetMaxHp());
+		HpBarWidget->UpdateHpBar(Stat->GetCurrentHp());
+		// 델리게이트 등록.
+		Stat->OnHpChanged.AddUObject(
+			HpBarWidget,
+			&UABHpBarWidget::UpdateHpBar
+		);
+	}
+}
+
+void AABCharacterBase::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	// 스탯 컴포넌트의 죽음 델리게이트에 함수 연결.
+	Stat->OnHpZero.AddUObject(this, &AABCharacterBase::SetDead);
+}
+
 void AABCharacterBase::AttackHitCheck()
 {
 	// 공격 범위.
-	const float AttackRange = 80.0f;
+	const float AttackRange = 40.0f;
 
 	// 트레이스에 사용할 구체의 반지름.
 	const float AttackRadius = 50.0f;
@@ -327,6 +473,14 @@ void AABCharacterBase::AttackHitCheck()
 	FColor DrawColor = HitDetected ? FColor::Green : FColor::Red;
 
 	// 충돌 디버깅 정보 시각화.
+	// 
+	// 오일러 (x/y/z 축 정보로 회전을 표기하는 방식).
+	// - 장점: 직관적으로 이해 가능 -> 사람이 좋아함.
+	// - 단점: 짐(김)벌락(Gimbal Lock)(두 축이 한 축처럼 붙어서 소멸하는 문제).
+	//         계산량 많음.
+	// 쿼터니언(4원수-복소수): x,y,z,w -> 4개의 수로 3차원 회전을 표기.
+	// - 장점: 짐벌락 없음. 정확함. 계산량 적음.
+	// - 단점: 알 수가 없음.
 	DrawDebugCapsule(
 		GetWorld(),
 		CapsuleOrigin,
@@ -340,7 +494,11 @@ void AABCharacterBase::AttackHitCheck()
 #endif
 }
 
-float AABCharacterBase::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
+float AABCharacterBase::TakeDamage(
+	float DamageAmount,
+	FDamageEvent const& DamageEvent,
+	AController* EventInstigator,
+	AActor* DamageCauser)
 {
 	Super::TakeDamage(
 		DamageAmount,
@@ -349,15 +507,41 @@ float AABCharacterBase::TakeDamage(float DamageAmount, FDamageEvent const& Damag
 		DamageCauser);
 
 	// 죽음 설정.
-	SetDead();
+	//SetDead();
+	Stat->ApplyDamage(DamageAmount);
 
 	return DamageAmount;
 }
 
 void AABCharacterBase::SetDead()
 {
+	// 죽었을 때 필요한 정리 작업.
+
+	// 무브먼트 끄기.
+	GetCharacterMovement()->SetMovementMode(
+		EMovementMode::MOVE_None
+	);
+
+	// 죽는 모션 재생 (몽타주 재생 요청).
+	PlayDeadAnimation();
+
+	// 콜리전 끄기(모든 컴포넌트에 전달).
+	SetActorEnableCollision(false);
+
+	// 죽으면 HPBar 사라지도록 처리.
+	HpBar->SetHiddenInGame(true);
 }
 
 void AABCharacterBase::PlayDeadAnimation()
 {
+	// 몽타주 재생을 위해 애님 인스턴스 가져오기.
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (AnimInstance)
+	{
+		// 재생 중일 수 있는 몽타주 모두 종료.
+		AnimInstance->StopAllMontages(0.0f);
+
+		// TBD(To be done): 죽음 몽타주 재생.
+		AnimInstance->Montage_Play(DeadMontage);
+	}
 }

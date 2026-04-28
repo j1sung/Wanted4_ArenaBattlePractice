@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Interface/ABAnimationAttackInterface.h"
+#include "Interface/ABCharacterWidgetInterface.h"
+#include "Interface/ABCharacterItemInterface.h"
 #include "ABCharacterBase.generated.h"
 
 // 열거형 (입력 컨트롤을 관리하기 위함).
@@ -15,10 +17,22 @@ enum class ECharacterControlType : uint8
 	Quarter
 };
 
+// 아이템 획득 처리를 위한 델리게이트 선언.
+DECLARE_DELEGATE_OneParam(FOnTakeItemDelegate, class UABItemData* /*InItemData*/)
+
+// 다중 상속: 여러 부모를 상속하는 형태.
+// -> 쓰지 마시라.
+// -> 따라서 조건부로 잘 사용해야 함.
+// -> "클래스 상속"은 하나만 허용.
+// -> "나머지 다중 상속은 모두 인터페이스로(순수 가상 함수를 가지는 클래스)만"
+// -> 순수 가상 함수를 가진 클래스는 그 자체로는 인스턴스를 생성할 수 없음.
+// -> 로우 레벨 기준에서 왜 안될까??? 링커.
 UCLASS()
 class ARENABATTLE_API AABCharacterBase 
 	: public ACharacter, 
-	public IABAnimationAttackInterface
+	public IABAnimationAttackInterface,
+	public IABCharacterWidgetInterface,
+	public IABCharacterItemInterface
 {
 	GENERATED_BODY()
 
@@ -29,13 +43,20 @@ public:
 	// 공격 감지 함수.
 	virtual void AttackHitCheck() override;
 
-	// 데미지 처리 함수
+	// 대미지 처리 함수.
 	virtual float TakeDamage(
 		float DamageAmount, 
 		struct FDamageEvent const& DamageEvent, 
 		class AController* EventInstigator, 
 		AActor* DamageCauser) override;
 
+	// Inherited via IABCharacterWidgetInterface
+	virtual void SetupCharacterWidget(
+		UABUserWidget* InUserWidget) override;
+
+	// 모든 컴포넌트의 초기화가 끝나면 실행.
+	virtual void PostInitializeComponents() override;
+	 
 	// Dead.
 protected:
 	// 죽음 설정 함수.
@@ -69,6 +90,17 @@ protected:
 	// 시간 전에 공격 입력이 제대로 들어왔는지 확인.
 	void ComboCheck();
 
+	// 아이템 습득시 호출될 함수 (인터페이스를 통해).
+	virtual void TakeItem(UABItemData* InItemData) override;
+
+	// 아이템 종류마다 처리될 함수.
+	virtual void DrinkPotion(UABItemData* InItemData);
+	virtual void EquipWeapon(UABItemData* InItemData);
+	virtual void ReadScroll(UABItemData* InItemData);
+
+	// 아이템 처리를 위한 델리게이트 관리 배열.
+	TArray<FOnTakeItemDelegate> TakeItemActions;
+
 protected:
 	// 컨트롤 타입 별 데이터 관리를 위한 맵.
 	UPROPERTY(EditAnywhere, Category = CharacterControl)
@@ -94,5 +126,23 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = Attack)
 	bool bHasNextComboCommand = false;
 
-	
+	// Dead Section.
+protected:
+	// 죽음 몽타주.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Dead)
+	TObjectPtr<class UAnimMontage> DeadMontage;
+
+	// 죽은 후 대기할 시간 값(단위: 초).
+	float DeadEventDelayTime = 5.0f;
+
+protected:
+	// 스탯 컴포넌트.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Stat)
+	TObjectPtr<class UABCharacterStatComponent> Stat;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Widget)
+	TObjectPtr<class UABWidgetComponent> HpBar;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Equipment)
+	TObjectPtr<class USkeletalMeshComponent> Weapon;
 };
